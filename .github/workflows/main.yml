@@ -1,0 +1,56 @@
+name: delivery-service CI/CD
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-push-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # GHCR names must be lowercase; tag with the short commit SHA for rollback
+      - name: Compute image name and tags
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "IMAGE=ghcr.io/${OWNER}/delivery-service" >> "$GITHUB_ENV"
+          echo "TAG=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Build Docker image (multi-stage)
+        working-directory: ex06/delivery-service
+        run: |
+          docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker images "$IMAGE"
+
+      - name: Log in to GHCR with GITHUB_TOKEN
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Push image
+        run: |
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"
+
+      - name: Verify run from the registry image
+        run: |
+          docker rmi "$IMAGE:$TAG" "$IMAGE:latest"
+          docker run -d --name delivery-verify -p 8080:8080 "$IMAGE:$TAG"
+          ok=""
+          for _ in $(seq 1 30); do
+            if curl -fs http://localhost:8080/api/delivery/ping; then ok=1; break; fi
+            sleep 1
+          done
+          echo
+          docker ps --filter name=delivery-verify --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+          docker inspect -f 'State: {{.State.Status}}, running={{.State.Running}}, exit={{.State.ExitCode}}' delivery-verify
+          docker logs delivery-verify 2>&1 | grep -E "Started|Tomcat started" || true
+          [ -n "$ok" ] || { docker logs delivery-verify; exit 1; }
+
+      - name: Clean up
+        if: always()
+        run: docker rm -f delivery-verify || true
