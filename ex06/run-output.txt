@@ -1,0 +1,42 @@
+== Lab Ubuntu 24.04 (rikkei-lab-s08), 2026-12-15
+root@rikkei-lab:/quickbite-project# docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color -verbose 2>&1 | tail -2; echo "actionlint exit code: ${PIPESTATUS[0]}"
+verbose: Found 0 parse errors in 0 ms for .github/workflows/main.yml
+verbose: Found total 0 errors in 31 ms for .github/workflows/main.yml
+actionlint exit code: 0
+root@rikkei-lab:/quickbite-project# cd ex06/delivery-service && docker build -q -t delivery-service:local . && docker images delivery-service
+sha256:1831a29eade47e5f23451f8fd72b2152afa1e304af80a705c04d0e8808bbee28
+WARNING: This output is designed for human readability. For machine-readable output, please use --format.
+IMAGE                    ID             DISK USAGE   CONTENT SIZE   EXTRA
+delivery-service:local   1831a29eade4        306MB         88.9MB        
+root@rikkei-lab:/quickbite-project# docker run -d --name dl -p 18081:8080 delivery-service:local >/dev/null; sleep 8; curl -s localhost:18081/api/delivery/ping; echo; docker exec dl id; docker exec dl ls /app; docker rm -f dl >/dev/null
+{"status":"UP","service":"delivery-service"}
+uid=100(app) gid=101(app) groups=101(app)
+app.jar
+
+kaisento@host:~$ gh run list -R nvkhai238/DevOps_Rikkei_Session08_Ex06
+completed	success	delivery-service CI/CD	push	49360872615	1m4s
+
+== Attempt 1: first push, the package was being created
+kaisento@host:~$ gh run view 49360872615 -R nvkhai238/DevOps_Rikkei_Session08_Ex06 --attempt 1 --log | grep ...
+Log in to GHCR with GITHUB_T | Login Succeeded
+Push image                   | error from registry: denied
+Push image                   | denied
+Push image                   | ##[error]Process completed with exit code 1.
+
+== Attempt 2 (re-run)
+kaisento@host:~$ gh run view 49360872615 -R nvkhai238/DevOps_Rikkei_Session08_Ex06 --attempt 2 --log | grep ...
+##[group]Run actions/checkout@v7
+##[group]Run docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+#18 naming to ghcr.io/nvkhai238/delivery-service:022b12c done
+#18 naming to ghcr.io/nvkhai238/delivery-service:latest done
+Login Succeeded
+##[group]Run docker push "$IMAGE:$TAG"
+022b12c: digest: sha256:ece956a2679afd63478eb27daefe08e827fa5059c37622e05ab9ecdad3a789ed size: 856
+latest: digest: sha256:ece956a2679afd63478eb27daefe08e827fa5059c37622e05ab9ecdad3a789ed size: 856
+##[group]Run docker rmi "$IMAGE:$TAG" "$IMAGE:latest"
+{"service":"delivery-service","status":"UP"}
+NAMES             IMAGE                                        STATUS
+delivery-verify   ghcr.io/nvkhai238/delivery-service:022b12c   Up 2 seconds
+State: running, running=true, exit=0
+2026-12-14T18:32:33.782Z  INFO 1 --- [delivery-service] [           main] c.q.d.DeliveryServiceApplication         : Started DeliveryServiceApplication in 1.251 seconds (
+##[group]Run docker rm -f delivery-verify || true
